@@ -1,6 +1,7 @@
 # FACROC: Fair Clustering through ROC Curves
 
-[![Python](https://img.shields.io/badge/Python-3.7+-blue.svg)](https://www.python.org/)
+[![tests](https://github.com/congduytran12/FACROC-Experiments/actions/workflows/tests.yml/badge.svg)](https://github.com/congduytran12/FACROC-Experiments/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 ## Overview
@@ -22,8 +23,8 @@ FACROC (FAir Clustering through ROC curves) quantifies fairness by calculating t
   - Optimal MCF-based approach for smaller datasets
 - **Quality-Aware Post-Processing**: Iterative reassignment to improve AUCC while maintaining (p,q)-balance constraints
 - **Comprehensive Metrics Suite**: Balance ratio, proportionality, silhouette score, and AUCC
-- **Production-Ready Implementations**: Complete pipelines for both clustering generation and fairness evaluation
-- **6 Benchmark Datasets**: Real-world experiments on Adult, COMPAS, Credit, German, and Student datasets
+- **End-to-End Pipelines**: Scripts for both clustering generation and fairness evaluation
+- **11 Benchmark Datasets**: Real-world experiments on Adult, Communities Crime, COMPAS, Credit, German, OULAD, PISA, Ricci, Student (Math and Portuguese) and xAPI data (see [Datasets](#datasets))
 - **Visualization Tools**: Automatic generation of ROC curve plots with fairness analysis
 
 ---
@@ -32,7 +33,7 @@ FACROC (FAir Clustering through ROC curves) quantifies fairness by calculating t
 
 ### Prerequisites
 
-- Python 3.7 or higher
+- Python 3.11 or 3.12 (the versions the test suite runs on in CI)
 - pip package manager
 
 ### Setup
@@ -102,12 +103,16 @@ This script:
 **Example Output:**
 ```
 Results for student_mat dataset:
-  FACROC: 0.0847
-  AUCC: 0.6087
-  Balance: 0.7243
-  Silhouette: 0.2341
-  Proportionality: 0.8123
+  FACROC: 0.2920
+  AUCC: 0.5981
+  Balance: 0.6842
+  Silhouette: -0.0763
+  Proportionality: 1.3659
 ```
+
+These numbers come from the committed `student-mat` data and clustering. `tests/test_experiments.py` re-runs the experiment and fails if this block stops matching the code.
+
+> **Note:** the repository ships clustering results only for `adult`, `compas`, `credit`, `german`, `student-mat` and `student-por`. `facroc_experiments.py` runs the datasets one after another and stops at the first missing file (the first one is `ricci`), so run Step 1 first, or call `facroc_experiment(...)` yourself for a single dataset (see [Usage](#usage)).
 
 ---
 
@@ -242,6 +247,8 @@ The repository includes experiments on 11 real-world benchmark datasets:
 
 ## Understanding Metrics
 
+> The ranges listed for FACROC, AUCC, balance and silhouette are rough rules of thumb for reading a value, not calibrated thresholds. Compare runs on the same dataset rather than relying on a band.
+
 ### FACROC Score (Fairness Metric)
 FACROC measures the **area between the ROC curves** of protected and non-protected groups. It quantifies the disparity in clustering quality between groups.
 
@@ -289,15 +296,32 @@ Silhouette measures **cluster cohesion and separation** - how well-defined clust
 **Higher is better** - indicates tight, well-separated clusters.
 
 ### Proportionality (ρ-Proportionality)
-Proportionality measures **stability against strategic coalition deviations**. Higher values indicate that no significant group of points would benefit from forming their own cluster.
+Proportionality measures **stability against coalitions**. With `n` points and `k` clusters, a candidate center `y` is a threat if a group of at least `n/k` points would all be closer to `y` than to their own cluster center. ρ is the largest factor by which such a group could get closer.
 
-- **0.8-1.0** - Highly proportional (stable)
-- **0.6-0.8** - Good proportionality
-- **0.4-0.6** - Moderate proportionality
-- **< 0.4** - Low proportionality (unstable clustering)
+`utils.calculate_proportionality` computes it as follows: for each candidate `y` (by default every data point; pass `audit_centers` to audit other locations) it takes the ⌈n/k⌉-th largest value of `distance(x, own center) / distance(x, y)`, ignoring points located at `y`, and returns the maximum over all `y`, never below 1.
 
-**Higher is better** - indicates fair allocation of cluster quality across all points.
+- **ρ = 1.0** - the best possible value: no group of `n/k` points could all get closer to some alternative center
+- **ρ > 1** - some group of at least `n/k` points could all be ρ times closer to the same alternative center
 
+**Lower is better**, with 1.0 as the minimum - a larger ρ means a less proportional clustering.
+
+---
+
+## Testing
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The suite takes a few seconds and covers:
+
+- `aucc.py`: AUCC is 1 for well-separated clusters and about 0.5 for a random partition, the curve returned with `return_rates=True` is a valid ROC curve whose area is the AUCC, and invalid inputs raise `ValueError`
+- `facroc.py`: identical curves give FACROC 0, a case with a known analytic area (1/6), symmetry between the two groups, and input validation
+- `utils.py`: balance, silhouette and proportionality on small examples that can be checked by hand
+- `facroc_experiments.py`: re-runs the `student_mat` experiment on the committed data and checks the numbers shown in this README
+
+GitHub Actions runs the same command on Python 3.11 and 3.12 for every push to `main` and every pull request.
 
 ---
 
@@ -332,9 +356,13 @@ FACROC-Experiments/
 │
 ├── Configuration
 │   ├── requirements.txt             # Python dependencies
+│   ├── requirements-dev.txt         # Same, plus pytest
+│   ├── pytest.ini                   # pytest settings
 │   └── README.md                    # This file
 │
-└── __pycache__/                     # Python bytecode cache
+└── Tests
+    ├── tests/                       # pytest suite: AUCC, FACROC, utils, README example
+    └── .github/workflows/tests.yml  # CI: runs the suite on Python 3.11 and 3.12
 ```
 
 ### Key Components
@@ -375,7 +403,7 @@ This repository implements two approaches for fair clustering:
 
 #### 1. Scalable Quadtree-Based Approach (Primary)
 
-**File**: `scalable_fair_clustering.py` + `tree_fairlet_decomposition.py`
+**File**: `scalable_fair_clustering.py` (the quadtree and the `tree_fairlet_decomposition` function are defined in this file)
 
 The scalable fair clustering algorithm uses a hierarchical approach for large datasets:
 
