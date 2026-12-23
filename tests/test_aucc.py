@@ -40,6 +40,15 @@ def test_rates_form_a_valid_roc_curve_whose_area_is_the_aucc():
     assert area_under(fpr, tpr) == pytest.approx(result["aucc"], abs=1e-3)
 
 
+def test_tied_distances_share_a_threshold_so_the_curve_area_is_the_aucc():
+    rng = np.random.default_rng(0)
+    data = rng.integers(0, 4, size=(60, 2)).astype(float)  # grid points: many pairs are exactly the same distance apart
+    labels = rng.integers(0, 3, size=60)
+    result = aucc(labels, dataset=data, return_rates=True)
+    assert area_under(result["fpr"], result["tpr"]) == pytest.approx(result["aucc"], abs=1e-9)
+    assert np.all(np.diff(result["fpr"]) >= 0) and np.all(np.diff(result["tpr"]) >= 0)
+
+
 def test_string_labels_give_the_same_score_as_integer_labels():
     data, labels = blobs(spread=2.0)
     names = np.array(["a", "b", "c"])[labels]
