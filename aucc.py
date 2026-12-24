@@ -62,6 +62,7 @@ def aucc(partition, dataset=None, distance=None, distance_method='euclidean', re
 
     # sort by similarity in descending order 
     sorted_indices = np.argsort(pairwise_similarities)[::-1]
+    sorted_scores = pairwise_similarities[sorted_indices]
     sorted_labels = pairwise_labels[sorted_indices]
     
     # calculate total positives and negatives
@@ -79,7 +80,14 @@ def aucc(partition, dataset=None, distance=None, distance_method='euclidean', re
     # calculate cumulative TP and FP
     tp_counts = np.concatenate([[0], np.cumsum(sorted_labels)])
     fp_counts = np.concatenate([[0], np.cumsum(~sorted_labels)])
-    
+
+    # pairs with exactly the same similarity share one threshold: keep only the last point
+    # of each group of ties, so the curve has the same area as the AUCC above (which gives
+    # tied pairs half credit)
+    group_ends = np.concatenate([[True], np.diff(sorted_scores) != 0, [True]])  # the origin, then one flag per pair
+    tp_counts = tp_counts[group_ends]
+    fp_counts = fp_counts[group_ends]
+
     # calculate rates 
     tpr_values = tp_counts / total_positives
     fpr_values = fp_counts / total_negatives
