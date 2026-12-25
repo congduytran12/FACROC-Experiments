@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The Claude Code agent kit is not project code: keep it out of GitHub's language statistics
+.claude/** linguist-vendored
